@@ -1,32 +1,39 @@
 # AI Resume Analyzer – Validation and Retry
 
-## Project Overview
+## 1. Project Overview
 
-This project demonstrates structured resume information extraction using Google Gemini, Pydantic validation, and an automatic retry mechanism.
+This project demonstrates structured resume information extraction using the Google Gemini API, Pydantic validation, and an automatic retry mechanism.
 
-The application extracts candidate information from resume text, validates the generated JSON, and sends validation errors back to the LLM for correction.
+The application extracts candidate information from resume text, validates the generated JSON response, and sends validation errors back to the LLM for correction.
 
-## Objectives
+If validation fails, the application retries the extraction up to a maximum of three attempts.
 
-- Create a Pydantic model named `ResumeData`.
-- Validate extracted resume information using `model_validate_json()`.
-- Enforce experience constraints between 0 and 50 years.
-- Ensure the skills list is not empty.
+## 2. Project Objectives
+
+- Create a Pydantic model named `ResumeData` with appropriate types and constraints.
+- Restrict `years_of_experience` to values between 0 and 50.
+- Ensure the `skills` list contains at least one item.
+- Parse LLM output using `model_validate_json()`.
+- Catch Pydantic validation errors.
+- Send validation errors and previous output back to Gemini.
 - Retry failed validation up to 3 times.
-- Send validation feedback to the LLM.
-- Log every extraction attempt and token usage.
-- Handle empty resume files gracefully.
+- Return a clear failure object if all attempts fail.
+- Test using one messy resume and one empty resume.
+- Log every extraction attempt with input and output token usage.
 
-## Technologies Used
+## 3. Technologies Used
 
-- Python 3
-- Google Gemini API
-- Google GenAI SDK
-- Pydantic
-- python-dotenv
-- JSON / JSONL
+| Technology | Purpose |
+|---|---|
+| Python 3 | Application development |
+| Google Gemini API | Resume information extraction |
+| Google GenAI SDK | Gemini API integration |
+| Pydantic | Data validation |
+| python-dotenv | Environment variable management |
+| JSON | Structured LLM responses |
+| JSONL | Attempt and token usage logging |
 
-## Project Structure
+## 4. Project Structure
 
 ```text
 Validation and Retry/
@@ -44,7 +51,6 @@ Validation and Retry/
 │   ├── logger.py
 │   └── models.py
 │
-├── .env
 ├── .env.example
 ├── .gitignore
 ├── main.py
@@ -53,129 +59,214 @@ Validation and Retry/
 └── README.md
 ```
 
-## Pydantic Validation Rules
+Note: `.env`, `.venv`, and generated JSONL logs are excluded from GitHub using `.gitignore`. The output log file is generated locally when the application runs.
+
+## 5. Pydantic Validation Rules
 
 The `ResumeData` model validates the following fields:
 
-| Field | Type | Validation |
+| Field | Data Type | Validation |
 |---|---|---|
 | candidate_name | String | Minimum 2 characters |
-| skills | List of strings | At least 1 item |
-| years_of_experience | Float or None | Between 0 and 50 |
+| skills | List of strings | Minimum 1 item |
+| years_of_experience | Float or None | Between 0 and 50 when numeric |
 | education | List of strings | List format |
 | strengths | List of strings | List format |
 | gaps | List of strings | List format |
 
-Additional configuration:
+### Additional validation configuration
+
 - Extra fields are forbidden.
 - Leading and trailing whitespace is stripped.
+- Experience values outside the permitted range are rejected.
+- `null` is allowed for experience when the value cannot be represented within the permitted range without changing the original resume fact.
 
-## Validation and Retry Workflow
+## 6. Validation and Retry Workflow
 
-1. Read the resume text.
-2. Send the resume to Gemini.
-3. Receive structured JSON output.
-4. Validate the JSON using Pydantic's `model_validate_json()`.
-5. If validation fails, capture the Pydantic error.
-6. Send the previous JSON and validation feedback to Gemini.
-7. Retry up to 3 attempts.
-8. Return validated data or a clear failure object.
+1. Read the resume text from the input file.
+2. Check whether the resume is empty.
+3. Send non-empty resume text to Gemini.
+4. Receive structured JSON output.
+5. Validate the response using Pydantic's `model_validate_json()`.
+6. If validation fails, capture the validation error.
+7. Send the previous JSON response and validation feedback back to Gemini.
+8. Request corrected JSON output.
+9. Retry up to a maximum of three attempts.
+10. Return validated data when successful.
+11. Return a clear failure object if all attempts fail.
 
-## Test Cases and Results
+## 7. Test Cases and Results
 
-### Test 1: Messy Resume
+### Test Case 1: Messy Resume
 
-Input contains an experience value of 55 years, which violates the model constraint.
+**Input file:** `data/messy_resume.txt`
 
-| Attempt | Result | Total Tokens |
+The sample resume contains an experience value of 55 years, which violates the Pydantic constraint of 0–50 years.
+
+#### Execution results
+
+| Attempt | Status | Total Tokens |
 |---|---|---:|
-| 1 | Validation error | 346 |
-| 2 | Success | 730 |
+| Attempt 1 | Validation Error | 346 |
+| Attempt 2 | Success | 730 |
+| **Total** | **Successful after retry** | **1,076** |
+
+#### Attempt 1 – Validation Error
+
+Gemini initially returned:
+
+```json
+{
+  "years_of_experience": "55 years"
+}
+```
+
+Pydantic rejected the response because the value was a string instead of a valid number.
+
+#### Attempt 2 – Successful Validation
+
+The validation error was sent back to Gemini.
+
+Gemini returned corrected JSON with:
+
+```json
+{
+  "years_of_experience": null,
+  "gaps": []
+}
+```
+
+Pydantic successfully validated the corrected response.
 
 **Final result:** Successful extraction after 2 attempts.
 
-The corrected response represents the out-of-range experience value as `null` rather than changing the original value to 50.
+### Test Case 2: Empty Resume
 
-### Test 2: Empty Resume
+**Input file:** `data/empty_resume.txt`
 
-Input file: `empty_resume.txt`
+#### Execution results
 
-Result:
 - Empty input detected.
 - Gemini API call skipped.
-- Clear failure message returned.
+- Clear failure object returned.
+- No unnecessary API request made.
 - Token usage: 0.
 
-### Token Usage Summary
+Expected failure response:
+
+```json
+{
+  "status": "failed",
+  "attempts": 0,
+  "error": "Resume is empty. Extraction skipped."
+}
+```
+
+## 8. Token Usage Summary
 
 | Metric | Tokens |
 |---|---:|
-| Attempt 1 | 346 |
-| Attempt 2 | 730 |
-| Total | 1,076 |
+| Attempt 1 – Input and Output | 346 |
+| Attempt 2 – Input and Output | 730 |
+| **Total Token Usage** | **1,076** |
 
-## Logging
+Token usage is obtained from Gemini response metadata and recorded for each successful API response.
 
-Every attempt is recorded in:
+## 9. Logging
+
+Every extraction attempt is recorded in:
 
 `outputs/validation_logs.jsonl`
 
-Each record contains:
+Each log record contains:
+
 - Timestamp
-- Filename
+- Resume filename
 - Attempt number
-- Status
+- Attempt status
 - Input token count
 - Output token count
 - Total token count
-- Validation or API error
+- Validation or API error message
 
-## How to Run
+Supported statuses include:
 
-### 1. Create and activate virtual environment
+- `success`
+- `validation_error`
+- `api_error`
+- `skipped`
+
+The logs help track validation failures, retry behaviour, API errors, and token consumption.
+
+## 10. Installation and Execution
+
+### Step 1: Clone the repository
+
+```powershell
+git clone https://github.com/kalyanasundar66/Week4-Day4-SecondHalf-Task1-Validation-and-Retry.git
+cd Week4-Day4-SecondHalf-Task1-Validation-and-Retry
+```
+
+### Step 2: Create a virtual environment
 
 ```powershell
 python -m venv .venv
+```
+
+### Step 3: Activate the virtual environment
+
+```powershell
 .\.venv\Scripts\Activate.ps1
 ```
 
-### 2. Install dependencies
+### Step 4: Install dependencies
 
 ```powershell
 pip install -r requirements.txt
 ```
 
-### 3. Configure environment variables
+### Step 5: Configure environment variables
 
-Create a `.env` file:
+Create a `.env` file in the project root using `.env.example` as a reference.
 
 ```text
-GEMINI_API_KEY=your_actual_api_key
+GEMINI_API_KEY=your_actual_gemini_api_key
 GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
-### 4. Run the application
+Replace the placeholder with your own API key.
+
+**Security:** Never commit your actual API key or `.env` file to GitHub.
+
+### Step 6: Run the application
 
 ```powershell
 python main.py
 ```
 
-### 5. Inspect logs
+### Step 7: Inspect execution logs
 
 ```powershell
 Get-Content outputs\validation_logs.jsonl
 ```
 
-## Key Learnings
+## 11. Key Learnings
 
 1. Pydantic provides reliable validation for structured LLM outputs.
-2. LLM responses can contain incorrect data types or values outside permitted constraints.
-3. Sending validation errors back to the LLM can improve subsequent responses.
-4. Retry limits prevent uncontrolled repeated API calls.
-5. Token logging helps measure the cost of validation and retry workflows.
+2. LLM responses may contain incorrect data types or values outside permitted constraints.
+3. Sending validation errors back to an LLM can improve subsequent responses.
+4. Retry limits prevent uncontrolled repeated validation attempts.
+5. Token usage logging helps measure the cost of LLM extraction and retry workflows.
+6. Empty input should be handled before making unnecessary API calls.
 
-## Conclusion
+## 12. Conclusion
 
-The project successfully demonstrates structured output validation, error feedback, automatic retry, and token usage logging using Gemini and Pydantic.
+The project successfully demonstrates structured LLM output validation, error feedback, automatic retry, and token usage logging using Google Gemini and Pydantic.
 
-The messy resume passed validation on the second attempt, while the empty resume was handled without an unnecessary API call.
+The messy resume passed validation on the second attempt after the initial validation error. The empty resume was detected and handled without an unnecessary API call.
+
+The implementation demonstrates the practical application of Pydantic validation, retry with feedback, and structured output handling in an AI-powered resume extraction workflow.
+
+## GitHub Repository
+
+[Week4-Day4-SecondHalf-Task1-Validation-and-Retry](https://github.com/kalyanasundar66/Week4-Day4-SecondHalf-Task1-Validation-and-Retry)
