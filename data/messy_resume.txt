@@ -1,0 +1,17 @@
+
+ARUN KUMAR
+
+Professional Summary:
+Experienced Python Developer with 55 years of experience in software development.
+
+Technical Skills:
+Python, SQL, FastAPI, Machine Learning, Git
+
+Education:
+B.Tech Computer Science - ABC Engineering College
+
+Strengths:
+Problem solving, communication, debugging.
+
+Work Experience:
+Worked on backend APIs, database management, and machine learning applications.
