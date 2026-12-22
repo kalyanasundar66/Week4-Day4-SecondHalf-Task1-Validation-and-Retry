@@ -1,3 +1,4 @@
+
 import os
 
 from dotenv import load_dotenv
@@ -36,6 +37,7 @@ def extract_resume_data(resume_text: str, filename: str):
     Validate the JSON response using Pydantic.
     Retry up to 3 times when validation fails.
     Send validation feedback to Gemini for correction.
+    Handle API errors separately from validation errors.
     """
 
     # Step 1: Check empty resume
@@ -101,8 +103,11 @@ Resume:
 {resume_text}
 """
 
+    # Track API errors and validation errors separately
+
     last_error = None
     previous_output = None
+    validation_feedback = None
 
     # Step 4: Retry loop
 
@@ -110,9 +115,9 @@ Resume:
 
         current_prompt = prompt
 
-        # Step 5: Add validation feedback after a failure
+        # Step 5: Add feedback only after Pydantic validation fails
 
-        if last_error is not None:
+        if validation_feedback is not None:
 
             current_prompt += f"""
 
@@ -122,7 +127,7 @@ Previous JSON response:
 {previous_output}
 
 Pydantic validation errors:
-{last_error}
+{validation_feedback}
 
 Correct ALL validation errors.
 
@@ -205,7 +210,7 @@ STRICT CORRECTION RULES:
 
                 # Validation failed: prepare feedback for next attempt
 
-                last_error = str(error)
+                last_error = validation_feedback = str(error)
                 previous_output = response_text
 
                 log_attempt(
@@ -219,7 +224,7 @@ STRICT CORRECTION RULES:
 
         except Exception as error:
 
-            # Step 9: Handle Gemini API errors
+            # Step 9: Handle Gemini API errors separately
 
             last_error = str(error)
 
