@@ -1,17 +1,33 @@
-
 ARUN KUMAR
 
-Professional Summary:
-Experienced Python Developer with 55 years of experience in software development.
+email: arunkumar@example.com
+Phone : 98765 43210
 
-Technical Skills:
+SKILLS / TECHNICAL
 Python, SQL, FastAPI, Machine Learning, Git
 
-Education:
-B.Tech Computer Science - ABC Engineering College
+worked at ABC Technologies
+Backend Developer
+2018 - Present
+- Developed backend API's and worked with databases
+- machine learning applications and debugging
+- Good problem solving and communication
 
-Strengths:
-Problem solving, communication, debugging.
+EDUCATON:
+B.Tech Computer Science
+ABC Engineering College
 
-Work Experience:
-Worked on backend APIs, database management, and machine learning applications.
+EXPERIENCE SUMMARY:
+Total exp : 55 years
+
+strengths - problem solving, communication, debugging
+
+Other Details:
+- Interested in backend development
+- Worked on API development and database management
+
+GAPS / missing info:
+- No certifications mentioned
+- Project dates are unclear
+
+Note: Some details may be incomplete or inconsistently formatted.
