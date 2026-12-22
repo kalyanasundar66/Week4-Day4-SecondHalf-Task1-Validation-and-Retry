@@ -86,9 +86,13 @@ Follow these initial extraction rules:
 
 - Extract information accurately.
 - Do not invent information.
-- Preserve the exact stated experience value.
+- Extract years_of_experience as a JSON number, not a string.
+- Do not include words such as "years" in the numeric value.
+- Preserve the exact numerical experience value.
 - Do not cap or modify experience values.
-- If the resume states 55 years, return 55.
+- If the resume states 55 years, return the number 55.
+- Return all list fields as JSON arrays.
+- Use [] for empty list fields.
 - Skills must contain at least one item.
 - List fields must be JSON arrays.
 - Do not include Markdown or explanations.
