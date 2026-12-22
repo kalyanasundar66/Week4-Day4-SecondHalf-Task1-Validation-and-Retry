@@ -1,4 +1,3 @@
-
 import os
 
 from dotenv import load_dotenv
@@ -17,6 +16,7 @@ from src.logger import log_attempt
 load_dotenv()
 
 API_KEY = os.getenv("GEMINI_API_KEY")
+
 MODEL_NAME = os.getenv(
     "GEMINI_MODEL",
     "gemini-3.5-flash-lite"
@@ -168,7 +168,13 @@ STRICT CORRECTION RULES:
             ) if usage else 0
 
             output_tokens = (
-                getattr(usage, "candidates_token_count", 0) or 0
+                (
+                    getattr(usage, "candidates_token_count", 0) or 0
+                )
+                +
+                (
+                    getattr(usage, "thoughts_token_count", 0) or 0
+                )
             ) if usage else 0
 
             # Step 8: Validate JSON using Pydantic

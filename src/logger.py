@@ -1,4 +1,3 @@
-
 import json
 from pathlib import Path
 from datetime import datetime, timezone
@@ -37,3 +36,6 @@ def log_attempt(
         f"Attempt {attempt}: {status} | "
         f"Tokens: {record['total_tokens']}"
     )
+
+    if error:
+        print(f"  Reason: {error}")
