@@ -8,7 +8,9 @@ The application extracts candidate information from resume text, validates the g
 
 If validation fails, the application retries the extraction up to a maximum of three attempts.
 
-The project also records attempt status, validation errors, and token usage for monitoring and debugging.
+The application also handles temporary Gemini API errors separately from Pydantic validation errors, preventing API failures from being incorrectly treated as JSON validation failures.
+
+The project records attempt status, validation errors, API errors, and token usage for monitoring and debugging.
 
 ## 2. Project Objectives
 
@@ -18,10 +20,11 @@ The project also records attempt status, validation errors, and token usage for 
 - Parse LLM output using `model_validate_json()`.
 - Catch Pydantic validation errors.
 - Send validation errors and previous LLM output back to Gemini.
-- Retry failed validation up to a maximum of three attempts.
+- Retry failed extraction attempts up to a maximum of three times.
+- Handle API errors separately from validation errors.
 - Return a clear failure object if all attempts fail.
 - Test using one messy resume and one empty resume.
-- Log every extraction attempt with input and output token usage.
+- Log every extraction attempt with input and output token usage when available.
 
 ## 3. Technologies Used
 
@@ -95,9 +98,21 @@ The `ResumeData` model validates the following fields:
 7. If validation fails, capture the Pydantic validation error.
 8. Send the previous JSON response and validation error back to Gemini.
 9. Ask Gemini to correct all validation errors.
-10. Retry the extraction up to a maximum of three attempts.
-11. Return validated resume information when successful.
-12. Return a clear failure object if all attempts fail.
+10. Retry extraction up to a maximum of three attempts.
+11. Handle Gemini API errors separately from Pydantic validation errors.
+12. Retry temporary API failures using the original extraction prompt or the most recent applicable validation feedback.
+13. Return validated resume information when successful.
+14. Return a clear failure object if all attempts fail.
+
+### API Error Handling
+
+The application maintains separate variables for:
+
+- `last_error`: Stores the most recent error, including API errors.
+- `validation_feedback`: Stores only Pydantic validation errors.
+- `previous_output`: Stores the previous LLM JSON response when validation fails.
+
+This separation prevents temporary API errors, such as HTTP 503, from being incorrectly sent to Gemini as Pydantic validation feedback.
 
 ## 7. Test Cases and Execution Results
 
@@ -109,15 +124,18 @@ Two test cases were used to verify the application.
 
 The sample resume contains an experience value of 55 years, which violates the Pydantic constraint of 0–50 years.
 
-#### Actual Execution Results
+### Actual Execution Results
 
-| Attempt | Status | Total Tokens |
+| Attempt | Status | Recorded Tokens |
 |---|---|---:|
 | Attempt 1 | Validation Error | 399 |
-| Attempt 2 | Success | 783 |
+| Attempt 2 | API Error (503) | 0* |
+| Attempt 3 | Success | 783 |
 | **Total** | **Successful after retry** | **1,182** |
 
-#### Attempt 1 – Validation Error
+*The Gemini API returned a 503 response without token usage metadata. Therefore, token usage for this attempt was unavailable.*
+
+### Attempt 1 – Validation Error
 
 Pydantic rejected the LLM response because `years_of_experience` was 55, exceeding the maximum permitted value of 50.
 
@@ -130,20 +148,38 @@ Input should be less than or equal to 50
 
 The application captured the validation error and sent it back to Gemini for correction.
 
-#### Attempt 2 – Successful Validation
+### Attempt 2 – Temporary API Error
 
-Gemini returned corrected JSON, and Pydantic successfully validated the response.
+During the second attempt, Gemini returned a 503 UNAVAILABLE response.
 
-The experience value was returned as `null` because the original value was outside the permitted range.
+```text
+503 UNAVAILABLE.
+This model is currently experiencing high demand.
+Spikes in demand are usually temporary.
+Please try again later.
+```
 
-**Final result:** Successful extraction after two attempts.
+The application:
 
-#### Final Extracted Information
+- Logged the API error.
+- Kept API errors separate from Pydantic validation feedback.
+- Did not incorrectly send the 503 error as a JSON validation error.
+- Continued with the remaining retry attempt.
+
+### Attempt 3 – Successful Validation
+
+Gemini successfully returned corrected JSON, and Pydantic validated the response.
+
+The experience value was returned as `null` because the original value of 55 was outside the permitted range.
+
+**Final result:** Successful extraction after three attempts.
+
+### Final Extracted Information
 
 ```json
 {
     "status": "success",
-    "attempts": 2,
+    "attempts": 3,
     "data": {
         "candidate_name": "ARUN KUMAR",
         "skills": [
@@ -192,6 +228,10 @@ The experience value was returned as `null` because the original value was outsi
 ### Actual Console Output
 
 ```text
+============================================================
+AI RESUME ANALYZER - VALIDATION AND RETRY
+============================================================
+
 Processing: messy_resume.txt
 ------------------------------------------------------------
 Attempt 1: validation_error | Tokens: 399
@@ -200,12 +240,15 @@ years_of_experience
   Input should be less than or equal to 50
     [type=less_than_equal, input_value=55, input_type=int]
 
-Attempt 2: success | Tokens: 783
+Attempt 2: api_error | Tokens: 0
+  Reason: 503 UNAVAILABLE. Model temporarily experiencing high demand.
+
+Attempt 3: success | Tokens: 783
 
 Final Result:
 {
     "status": "success",
-    "attempts": 2,
+    "attempts": 3,
     "data": {
         "candidate_name": "ARUN KUMAR",
         "skills": [
@@ -243,13 +286,16 @@ Final Result:
 
 ## 8. Token Usage Summary
 
-Token usage is obtained from Gemini response metadata and recorded for each API response when available, including validation failures.
+Token usage is obtained from Gemini response metadata and recorded for each API response when available.
 
-| Metric | Tokens |
+| Metric | Recorded Tokens |
 |---|---:|
-| Attempt 1 – Input and Output | 399 |
-| Attempt 2 – Input and Output | 783 |
-| **Total Token Usage** | **1,182** |
+| Attempt 1 – Validation Error | 399 |
+| Attempt 2 – API Error (usage unavailable) | 0 |
+| Attempt 3 – Successful Response | 783 |
+| **Total Recorded Tokens** | **1,182** |
+
+The API returned no token usage metadata for the failed 503 request. Therefore, the recorded total does not include any unreported token consumption from that request.
 
 The empty resume does not generate an API request, so its token usage is zero.
 
@@ -281,7 +327,7 @@ Each log record contains:
 | api_error | Gemini API request failed |
 | skipped | Resume was empty and extraction was skipped |
 
-The logs help track validation failures, retry behaviour, API errors, and token consumption.
+The logs help track validation failures, API errors, retry behaviour, and token consumption.
 
 ## 10. Installation and Execution
 
@@ -341,27 +387,33 @@ Get-Content outputs\validation_logs.jsonl
 1. Pydantic provides reliable validation for structured LLM outputs.
 2. LLM responses may contain incorrect data types or values outside permitted constraints.
 3. Sending validation errors back to an LLM can improve subsequent responses.
-4. Retry limits prevent uncontrolled repeated validation attempts.
-5. Token usage logging helps monitor the cost of LLM extraction and retries.
-6. Empty input should be handled before making unnecessary API calls.
-7. Structured JSON output improves the reliability of AI-powered applications.
+4. Retry limits prevent uncontrolled repeated extraction attempts.
+5. API failures and validation failures should be handled separately.
+6. Token usage logging helps monitor LLM usage and costs.
+7. Empty input should be handled before making unnecessary API calls.
+8. Structured JSON output improves the reliability of AI-powered applications.
 
 ## 12. Conclusion
 
-The project successfully demonstrates structured LLM output validation, error feedback, automatic retry, and token usage logging using Google Gemini and Pydantic.
+The project successfully demonstrates structured LLM output validation, error feedback, automatic retry, API error handling, and token usage logging using Google Gemini and Pydantic.
 
-The messy resume initially failed validation because its experience value exceeded the maximum permitted value of 50. The validation error was sent back to Gemini, and the second attempt successfully returned corrected JSON.
+The messy resume initially failed validation because its experience value exceeded the maximum permitted value of 50. The validation error was sent back to Gemini.
+
+A temporary API 503 error occurred during the second attempt and was handled separately without being treated as a Pydantic validation error.
+
+The third attempt successfully returned corrected JSON, and Pydantic validated the extracted information.
 
 The empty resume was detected and handled without making an unnecessary API call.
 
-The application completed the messy resume extraction in two attempts, with a recorded token usage of 1,182 tokens.
+The application completed the messy resume extraction in three attempts, with 1,182 recorded tokens. Token usage for the failed API request was unavailable.
 
 The implementation demonstrates the practical application of:
 
 - Pydantic validation
-- Retry with feedback
 - Structured LLM output
-- Error handling
+- Retry with validation feedback
+- API error handling
+- Failure handling
 - Token usage logging
 
 ## 13. GitHub Repository
